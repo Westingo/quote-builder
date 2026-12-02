@@ -558,6 +558,10 @@ def _page_break(body):
 
 
 def render_body(body, doc):
+    if "rmr_quote" in doc:
+        import rmr_quotes
+        rmr_quotes.render(body, doc["rmr_quote"])
+        return
     if "pm_quote" in doc:
         import pm_quotes
         pm_quotes.render(body, doc["pm_quote"])

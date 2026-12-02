@@ -11,12 +11,12 @@ const context=vm.createContext({
   $:s=>fields[s]??=( {value:''} ),
   document:{querySelectorAll:()=>[]},
   descOf:()=> 'Different wording on this computer',
-  buildChecklists(){},renderSummary(){},renderGates(){},renderOptions(){},renderFree(){},schedulePreview(){},resetQuoteHistory(){},
+  renderRMR(){},buildChecklists(){},renderSummary(){},renderGates(){},renderOptions(){},renderFree(){},schedulePreview(){},resetQuoteHistory(){},
   applyNWE:(key,arr)=>context.NWE_ORDER[key]=arr||[],
   collectNWE:key=>context.NWE_ORDER[key],
   applyFills:line=>line._desc,
 });
-for(const name of ['syncQuoteTemplate','titleFor','collect','dropEmptySubs','cleanLine','cleanOption','loadJobObject']){
+for(const name of ['rmrSections','syncQuoteTemplate','titleFor','collect','dropEmptySubs','cleanLine','cleanOption','loadJobObject']){
   let code=extract(name);
   // loadJobObject is followed by async transfer handlers; isolate its closing brace.
   if(name==='loadJobObject')code=code.slice(0,code.indexOf('\nasync function'));
@@ -84,3 +84,35 @@ assert.equal(context.collect().quote_type,undefined);
 assert.equal(fields['#standard-quote-fields'].hidden,false);
 assert.equal(fields['#pm-quote-fields'].hidden,true);
 console.log('Passed: PM template round-trip, annual visits and standard quote reset.');
+
+const rmrJob={quote_type:'rmr',proposal:{for:'RMR test'},rmr_quote:{original_pricing:'Standard $1,200',updated_pricing:'Standard $1,440',alternate_levels:'Basic $900\nPremium $1,800'}};
+context.loadJobObject(rmrJob);
+assert.equal(fields['#rmr-quote-fields'].hidden,false);
+assert.equal(fields['#standard-quote-fields'].hidden,true);
+assert.equal(fields['#pm-quote-fields'].hidden,true);
+const rmrExport=JSON.parse(JSON.stringify(context.collect()));
+assert.equal(rmrExport.quote_type,'rmr');
+assert.equal(rmrExport.rmr_quote.sections[0].lines[0].text,rmrJob.rmr_quote.original_pricing);
+context.JOB.rmr_sections[0].title='Custom original heading:';
+context.JOB.rmr_sections[0].amount='1,200';
+context.JOB.rmr_sections[0].lines.push({code:'OLD',sheet:'Access',text:'Edited software description',amount:'300',qty:null});
+const editedRMR=JSON.parse(JSON.stringify(context.collect()));
+context.loadJobObject(editedRMR);
+assert.deepEqual(JSON.parse(JSON.stringify(context.collect())).rmr_quote,editedRMR.rmr_quote);
+context.loadJobObject({});
+assert.equal(fields['#rmr-quote-fields'].hidden,true);
+assert.equal(context.JOB.rmr_sections[0].lines.length,0);
+assert.equal(context.collect().rmr_quote,undefined);
+console.log('Passed: RMR template selection, editable details, round-trip and reset.');
+
+context.loadJobObject(rmrJob);
+context.scopeItems=()=>[{code:'RMR1',sheet:'Access',description:'Annual software subscription'}];
+context.redraw=()=>{};
+for(const name of ['findLines','addByCode'])vm.runInContext(extract(name),context);
+fields['#cc-rmr0']={value:'RMR1'};
+fields['#cq-rmr0']={value:''};
+context.addByCode('rmr0');
+const shortcutRMR=JSON.parse(JSON.stringify(context.collect())).rmr_quote.sections[0].lines[1];
+assert.equal(shortcutRMR.code,'RMR1');
+assert.equal(shortcutRMR.text,'Annual software subscription');
+console.log('Passed: shortcut insertion into RMR section.');

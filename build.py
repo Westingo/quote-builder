@@ -23,6 +23,7 @@ import proposal
 import product_sync
 import quote_format
 import pm_quotes
+import rmr_quotes
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CODES = os.path.join(HERE, "codes.yaml")
@@ -214,21 +215,22 @@ def build_doc(job, data, index):
     p = job.get("proposal", {})
     pm = pm_quotes.validate(job.get("pm_quote", {})) if job.get("quote_type") == "pm" else None
 
-    if pm is not None:
+    specialized = job.get("quote_type") in ("pm", "rmr")
+    if specialized:
         job = {**job, "gates": [], "options": [], "notes": [], "warranties": [], "exclusions": []}
 
     def desc(code, sheet=None):
         return lookup(index, code, sheet)[0].get("description", "")
 
     # tariff notes default to N38/N39 unless the job overrides
-    tariff = [] if pm is not None else p.get("tariff_notes")
+    tariff = [] if specialized else p.get("tariff_notes")
     if tariff is None:
         tariff = [desc("N38", "N"), desc("N39", "N")]
 
-    intro = "" if pm is not None else p.get("intro") or desc("INTRO1", "Other")
+    intro = "" if specialized else p.get("intro") or desc("INTRO1", "Other")
 
     gates = []
-    for g in ([] if pm is not None else job.get("gates", [])):
+    for g in ([] if specialized else job.get("gates", [])):
         gates.append({
             "title": g["title"],
             "format": quote_format.validate(g.get("format", {})),
@@ -271,6 +273,12 @@ def build_doc(job, data, index):
     }
     if pm is not None:
         doc["pm_quote"] = pm
+        doc["total"] = None
+    if job.get("quote_type") == "rmr":
+        doc["rmr_quote"] = {"sections": [
+            {**section, "lines": resolve_lines(index, section.get("lines", []))}
+            for section in rmr_quotes.sections(job.get("rmr_quote", {}))
+        ]}
         doc["total"] = None
     import formatting_profiles
     doc["formatting_profile"] = formatting_profiles.validate(job.get("formatting_profile", "standard"))

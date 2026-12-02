@@ -300,7 +300,11 @@
 
     <section class="sheet"><h2>Quote template</h2><div class="pad">
       <label for="f-quote-type">Template</label>
-      <select id="f-quote-type" onchange="syncQuoteTemplate()"><option value="standard">Standard quote</option><option value="pm">Preventative maintenance quote</option></select>
+      <select id="f-quote-type" onchange="syncQuoteTemplate()"><option value="standard">Standard quote</option><option value="pm">Preventative maintenance quote</option><option value="rmr">RMR price change</option></select>
+      <div id="rmr-quote-fields" hidden>
+        <p class="muted">Edit each heading and annual price. Add shortcut codes or free text below; prices print in the right-hand AMOUNT column.</p>
+        <div id="rmr-sections"></div>
+      </div>
       <div id="pm-quote-fields" hidden>
         <p class="muted">The maintenance items and Notes from your PM template stay fixed. Enter the equipment, service frequency, and annual price below.</p>
         <div class="row">
@@ -538,9 +542,9 @@ function removeGate(id){ JOB.options.forEach(o=>{if(o.locationId===id)delete o.l
 
 // a "lines container" is a gate OR a detailed option (both have id + lines[])
 function findLines(id){
-  return JOB.gates.find(g=>g.id===id) || JOB.options.find(o=>o.id===id && o.lines);
+  return (JOB.rmr_sections||[]).find(g=>g.id===id) || JOB.gates.find(g=>g.id===id) || JOB.options.find(o=>o.id===id && o.lines);
 }
-function redraw(){ renderGates(); renderOptions(); }
+function redraw(){ renderGates(); renderOptions(); renderRMR(); }
 
 
 function addByCode(id){
@@ -1245,10 +1249,27 @@ function renderFree(){
 }
 
 // ---------- collect + build ----------
+function rmrSections(value={}){
+  const defaults=[['original_pricing','Original annual pricing:'],['updated_pricing','Updated annual pricing:'],['alternate_levels','Alternate software levels available to you:']];
+  const sections=value.sections||defaults.map(([key,title])=>({title,amount:'',lines:value[key]?[{text:value[key],leftnote:true}]:[]}));
+  return sections.map((g,i)=>({...g,id:'rmr'+i,lines:(g.lines||[]).map(l=>l.code!==undefined?{...l,_desc:descOf(l.code,l.sheet),_blanks:(descOf(l.code,l.sheet)||'').includes('_')}:l)}));
+}
+function renderRMR(){
+  const box=$('#rmr-sections'); box.innerHTML='';
+  for(const g of JOB.rmr_sections||[]){
+    const el=document.createElement('div'); el.className='gate';
+    el.innerHTML=`<div class="ghead"><input aria-label="RMR section heading" value="${escAttr(g.title||'')}" style="flex:1;font-weight:600" oninput="findLines('${g.id}').title=this.value"><input aria-label="Section annual price" value="${escAttr(g.amount||'')}" placeholder="$ annual price" style="width:140px" oninput="findLines('${g.id}').amount=this.value"></div><ul class="lines" id="ls-${g.id}"></ul>${addRowHTML(g.id,true)}`;
+    box.appendChild(el);
+    renderLineList(g.id,g.lines,el.querySelector('ul'),true);
+  }
+}
 function syncQuoteTemplate(){
   const pm=$('#f-quote-type').value==='pm';
+  if($('#f-quote-type').value==='rmr' && !JOB.rmr_sections)JOB.rmr_sections=rmrSections();
+  renderRMR();
   $('#pm-quote-fields').hidden=!pm;
-  $('#standard-quote-fields').hidden=pm;
+  $('#rmr-quote-fields').hidden=$('#f-quote-type').value!=='rmr';
+  $('#standard-quote-fields').hidden=$('#f-quote-type').value!=='standard';
   const visits={Monthly:12,Quarterly:4,Semiannual:2,Annual:1}[$('#f-pm-frequency').value];
   $('#pm-quote-visits').textContent=visits+' visit'+(visits===1?'':'s')+' per year · price is the annual total';
 }
@@ -1278,6 +1299,10 @@ function collect(){
   if($('#f-quote-type').value==='pm'){
     j.quote_type='pm';
     j.pm_quote={frequency:$('#f-pm-frequency').value,equipment:$('#f-pm-equipment').value,price:$('#f-pm-price').value};
+  }
+  if($('#f-quote-type').value==='rmr'){
+    j.quote_type='rmr';
+    j.rmr_quote={sections:(JOB.rmr_sections||rmrSections()).map(g=>({title:g.title,amount:g.amount||'',lines:dropEmptySubs(g.lines).map(cleanLine)}))};
   }
   return j;
 }
@@ -1349,7 +1374,7 @@ async function refreshJobs(){
   list.forEach(j=>{const o=document.createElement('option');o.value=j.slug;o.textContent=j.slug;sel.appendChild(o);});
 }
 function newQuote(type='standard'){
-  const hasWork = JOB.gates.length || JOB.options.length || $('#f-for').value.trim() || $('#f-pm-equipment').value.trim() || $('#f-pm-price').value.trim();
+  const hasWork = (JOB.rmr_sections||[]).some(g=>g.lines.length||g.amount) || JOB.gates.length || JOB.options.length || $('#f-for').value.trim() || $('#f-pm-equipment').value.trim() || $('#f-pm-price').value.trim();
   if(hasWork && !confirm('Start a new quote? This clears the current form.')) return;
   loadJobObject(type==='pm'?{quote_type:'pm',proposal:{date:new Date().toLocaleDateString('en-US')}}:{});
   $('#jobs').value=''; $('#dl').hidden=true; $('#log').hidden=true;
@@ -1364,6 +1389,7 @@ async function loadJob(){
 }
 function loadJobObject(j){
   $('#f-quote-type').value=j.quote_type||'standard';
+  JOB.rmr_sections=rmrSections(j.rmr_quote);
   $('#f-pm-frequency').value=j.pm_quote?.frequency||'Quarterly';
   $('#f-pm-equipment').value=j.pm_quote?.equipment||'';
   $('#f-pm-price').value=j.pm_quote?.price||'';
